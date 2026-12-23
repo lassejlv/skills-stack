@@ -1,12 +1,13 @@
 # Concurrency
 
-`blood guide concurrency` is the API card. Tasks need `needs { std.tasks.Tasks }`; `main` provides `std.tasks.PoolTasks` (threads). A scope does not return until every task in it has ended.
+`blood guide concurrency` is the API card. Tasks need `needs { std.tasks.Tasks }`; `main` provides threads: `provide { std.tasks.PoolTasks } { run(options) }`. A scope does not return until every task in it has ended.
 
 ## Pick the shape
 
 | You have | Use |
 |---|---|
 | a list and a pure function | `std.tasks.par_map(items, { x => f(x) })`, in order |
+| a list whose items differ much in size, such as files | `std.tasks.par_map_dynamic(items, 1) { x => f(x) }` |
 | a fixed few different calls | `let (a, b) = all { load(x)?, load(y)? }`: a failure cancels the others |
 | the first answer wins | `race { .. }`, or `race_ok { .. }` to ignore failures |
 | a deadline | `with_timeout(std.time.seconds(2)) { .. }`, fails `std.tasks.Timeout` |

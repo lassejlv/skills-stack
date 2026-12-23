@@ -34,7 +34,7 @@ Find the app in the table, copy its example out of this skill, and read the matc
 
 Pre-alpha means pre-alpha: the cryptography and TLS are unaudited, and any release may break the code. If the user is heading for production, or wants something listed under [not possible yet](references/targets.md#not-possible-yet-or-not-wise), tell them now.
 
-After copying, replace the example's name in `package.blood` (`name`, `entry`), in every `namespace` line and in file names. `name`, `namespace` and the part of `entry` before `.main` are the same word. Done when the renamed copy passes `blood check` and `blood test`, before any feature of yours is in it.
+After copying, replace the example's name in `package.blood` (`name`, `entry`), in every `namespace` line, in file names and in `.gitignore`. Where there is a `package.lock`, run `blood pkg fetch`. `name`, `namespace` and the part of `entry` before `.main` are the same word. Done when the renamed copy passes `blood check` and `blood test`, before any feature of yours is in it.
 
 ## 3. Build it
 
@@ -78,6 +78,7 @@ Done when all of that has happened and you can say what you saw. To ship it as a
 Run the finish gate first; the compiler finds the ordinary mistakes. Then look for what it lets through:
 
 - a `let x = v[i]` that is changed afterwards
+- a secret compared with `==` instead of `std.crypto.ct_eq`
 - `.to_u64()` on something that can be negative, and `u64` subtraction without a comparison before it
 - `_ =>` in a `match` over your own enum, and a `catch` that throws the reason away
 - `Map` keys that come from users or the network (`std.SecureMap`)

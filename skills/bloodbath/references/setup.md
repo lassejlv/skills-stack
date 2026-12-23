@@ -46,7 +46,7 @@ On Linux 0.0.19 with GNU `ld`, `blood build` works while `blood test` and `blood
 /usr/bin/ld: __blood_heap_allocs: TLS definition in ... mismatches non-TLS reference in ... libblood_std-....a
 ```
 
-Your code is fine ([#59](https://github.com/anomalyco/blood/issues/59), fix planned for 0.0.20). Install `lld` (`sudo apt install lld`) and both work unchanged. Without root, put `BLOOD_DEV_BACKEND=x64` in front of the command on x86-64, or use `--release`.
+Your code is fine ([#59](https://github.com/anomalyco/blood/issues/59), fix planned for 0.0.20). Install `lld` (`sudo apt-get update && sudo apt-get install -y lld`) and both work unchanged. Without root, put `BLOOD_DEV_BACKEND=x64` in front of the command on x86-64, or use `--release`.
 
 ## Another version
 
@@ -66,7 +66,8 @@ Pin the version in every project. `blood new` does not do it for you.
 | Which `std` functions exist | `blood guide std`, `blood map --sig 'std.text.*'`, `blood map --sig 'std.*gzip*'` |
 | What one definition does | `blood show --docs std.sys.Fs.write_atomic`; plain `blood show NAME` prints fields and source |
 | What an added package offers | `blood map --sig 'csv.*'` |
-| Everything, as text to search | `rg 'fn .*rfc3339' ~/.blood/toolchains/v0.0.19/share/skill/std.sig` (`pkg.sig` for packages) |
+| **Any `std` name, fastest** | `rg 'rfc3339' ~/.blood/toolchains/v0.0.19/share/skill/std.sig` |
+| **Anything in `http`, `sql`, `tui` and the other packages** | the same with `pkg.sig`: `rg 'http.*HtmlBuf' .../share/skill/pkg.sig` |
 | Whole programs | `apps/`, `bench/everyday/` and `pkg/*/examples` in the [repository](https://github.com/anomalyco/blood/tree/v0.0.19), at the tag you run |
 
 `blood map` and `blood show` need a project around them.

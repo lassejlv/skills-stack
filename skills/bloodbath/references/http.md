@@ -5,6 +5,7 @@ Start from [examples/links](../examples/links): a JSON API on SQLite with a type
 | File | Holds |
 |---|---|
 | `api.blood` | the contract: types, `ApiError` with its status codes, the `@derive(http.Api)` service |
+| `auth.blood` | `layer WriteToken`: reading is open, writing takes `LINKS_TOKEN` |
 | `store.blood` | migrations and `layer LinksInSql: Links`, which knows `sql.Db` and not SQLite |
 | `main.blood` | settings from the environment, `sql.sqlite.Open`, listening, draining on SIGTERM |
 | `links_tests.blood` | the router and the generated client over `sql.sqlite.Memory` |
@@ -85,34 +86,67 @@ What a handler returns decides the answer:
 | `()` | 204 |
 | `fail NoteError.X` | its status, as `application/problem+json` |
 | `http.With<T>` | your status and headers, as `follow` does in `store.blood` for a redirect |
+| `http.Response` | exactly that: HTML, text, bytes |
 | (body is not valid JSON for the type) | 422, before your code runs |
 | (path value does not parse) | 404, before your code runs |
+| (query value does not parse) | 400, before your code runs |
 
-For HTML build an `http.HtmlBuf`: `.text(s)` and `.attr(name, value)` escape, `.raw(s)` does not.
+The error answer carries the status and nothing about the variant: two reasons that share 400 look the same to the client. When it must know why, give the reasons different statuses, or return an `http.Response.error_json(400, "bad_range", "from is after to")`.
 
-## Checks before every handler
-
-Middleware is a layer that answers `http.Exchange` and needs `http.Exchange`; `..` passes on the operations it leaves alone. `check_head` runs before the body is read.
+HTML comes from an `http.HtmlBuf`. `.elem`, `.text` and `.attr` escape; `.raw` does not.
 
 ```blood
-layer RequireToken(move token: str): http.Exchange needs { http.Exchange } {
-    fn check_head(meta: http.RequestMeta, req: http.Request) -> http.ExchangeHeadVerdict {
-        if req.bearer() == .Some("$token") { return http.Exchange.check_head(meta, req) }
-        .Reply(http.Response.error_json(401, "unauthorized", "a bearer token is required"))
-    }
-    ..
+@derive(http.Api)
+pub service Pages {
+    @http.get(path: "/")
+    fn home() -> http.Response
 }
 
-test "no token, no notes" {
-    provide { NotesFixed, Notes.App, http.Exchange.FromApp, RequireToken(move "s3cret") } {
-        let srv = http.TestServer.new()?
-        assert srv.get("/notes/7").status == 401
-        assert srv.call(http.TestReq.get("/notes/7").bearer("s3cret")).status == 200
+layer PagesLive: Pages {
+    fn home() -> http.Response {
+        let b = http.HtmlBuf.new()
+        b.raw("<!doctype html><title>Rooms</title><ul>")
+        for name in ["Fjord", "<b>Bay</b>"] { b.elem("li", [], name) }
+        b.raw("</ul>")
+        http.Response.html(200, http.HtmlBuf.finish(move b))
+    }
+}
+
+test "names cannot add markup" {
+    provide { PagesLive, Pages.App, http.Exchange.FromApp } {
+        let page = http.TestServer.new()?.get("/")
+        assert page.status == 200
+        assert page.body_text()?.contains("<li>&lt;b&gt;Bay&lt;/b&gt;</li>")
     }
 }
 ```
 
-To serve an `Exchange` rather than an `App`, use `http.BoundServer.bind(..)` and `run_on_signals`, or `http.serve_exchange(port)`.
+## Checks before every handler
+
+Middleware is a layer that answers `http.Exchange` and needs `http.Exchange`; `..` passes on the operations it leaves alone. `check_head` runs before the body is read, `on_send` can add headers to every answer. `WriteToken` in [auth.blood](../examples/links/auth.blood) is the usual case; to protect reading as well, drop its `is_read`.
+
+```blood
+layer NoSniff: http.Exchange needs { http.Exchange } {
+    fn on_send(meta: http.RequestMeta, mut head: http.ResponseHead) {
+        let status = head.status
+        // `with_header` takes the head, so a refused header leaves only the status to rebuild from.
+        let next = try http.ResponseHead.with_header(move head, "X-Content-Type-Options", "nosniff")
+        head = if move next is .Ok(h) { h } else { http.ResponseHead.new(status) }
+        http.Exchange.on_send(meta, mut head)
+    }
+    ..
+}
+
+test "every answer carries the header" {
+    provide { NotesFixed, Notes.App, http.Exchange.FromApp, NoSniff } {
+        let srv = http.TestServer.new()?
+        assert srv.get("/notes/7").header("X-Content-Type-Options") == .Some("nosniff")
+        assert srv.get("/nowhere").header("X-Content-Type-Options") == .Some("nosniff")
+    }
+}
+```
+
+An `App` becomes an `Exchange` with `http.Exchange.FromApp`, and is served with `http.BoundServer.bind(..)` and `run_on_signals`. That needs four services most apps leave empty: provide `http.Ticker.None`, `http.SseHub.None`, `http.WorkerLane.None` and `http.PipeLane.None`, as [main.blood](../examples/links/main.blood) does. Several wrapping layers named without arguments stack in an order of the compiler's choosing, so nest the `provide`s when the order matters.
 
 ## Calling other services
 
@@ -181,6 +215,7 @@ test "money moves whole or not at all" {
 }
 ```
 
+- `tx_write` takes the write lock before it reads, so a check followed by an insert in one block is safe against another request doing the same. Inside it use `tx.scalar_opt<T>(sql"..")`, `tx.returning_one<T>(sql"..")` and `tx.exec(sql"..")`. Give the refusal its own small enum, `fail` it in the block, and map it outside.
 - `query_as` answers a `Vec`, `query_opt` an `Option`, `query_one` fails on none, `scalar<T>` reads one value, `exec` counts changed rows. A write with `RETURNING` uses `returning_one` or `returning_opt`.
 - `sql.migrate(MIGRATIONS)` applies what is missing and refuses an edited migration. Add new ones; leave old ones alone.
 - SQLite here is `bsqlite`, a reimplementation: no `WITH RECURSIVE`, no `RIGHT`/`FULL` joins, limited full-text search. PostgreSQL is `sql.pg`, which this skill has not been tested against.
@@ -188,7 +223,7 @@ test "money moves whole or not at all" {
 ## Before it faces the internet
 
 - **TLS is unaudited.** Listen on plain HTTP and let Caddy, nginx or a load balancer hold the certificate. The HTTPS *client* uses the same code: keep real secrets out of it, or call through a local proxy.
-- `http.listen(port)` binds loopback. In a container or behind a proxy on another machine use `http.listen_on(addr, port)`; `links` takes `HOST=0.0.0.0`.
+- The default address is loopback. In a container, or behind a proxy on another machine, `links` takes `HOST=0.0.0.0`.
 - Handlers run one at a time on the server's thread, so a slow one holds up everybody. Keep them short and give outgoing calls a timeout.
-- Bodies over 1 MiB get 413. Change it with `http.ServeOptions { config: http.Config { max_body: .. } }`.
+- Bodies over 1 MiB get 413. Change it with `http.ServerConfig { config: http.Config { max_body: .. }, .. }`.
 - There is no static file serving ([#574](https://github.com/anomalyco/blood/issues/574)) and no IPv6 listener ([#573](https://github.com/anomalyco/blood/issues/573)) yet; let the proxy do both.

@@ -7,7 +7,7 @@ priv layer WallAt(at_s: i64): std.sys.Clock needs { std.sys.Clock } {
 }
 
 test "a journal survives a round trip" {
-    let entries: Vec<Entry> = [
+    let entries = [
         Entry { project: "api", start_s: 0, stop_s: .Some(60) },
         Entry { project: "docs", start_s: 90, stop_s: .None },
     ]
@@ -20,7 +20,7 @@ test "a bad line is reported by number" {
 }
 
 test "totals add up per project, longest first" {
-    let entries: Vec<Entry> = [
+    let entries = [
         Entry { project: "docs", start_s: 0, stop_s: .Some(60) },
         Entry { project: "api", start_s: 60, stop_s: .Some(400) },
         Entry { project: "docs", start_s: 400, stop_s: .None },

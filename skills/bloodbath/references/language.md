@@ -115,6 +115,9 @@ test "every way it fails" {
 - `try f()` gives a `Result` when `f` has **one** error type. With several, catch them, or write `let x: Option<T> = try f()` to drop them. `f()?` passes the failure up. In a `test`, `?` fails the test and needs no `fails` row.
 - `catch` arms carry the type's name, `ConfigError.Missing(_)`; the leading-dot form is for `match`. The last arm can be `_ => ?` (pass the rest on) or `e => ..`.
 - `e => std.text.show(e)` compiles only when **one** error type is left for it. With two or more, name the others first; otherwise you get "a place this arm binds is used as a value but never raised". `=> ?` belongs to `_` alone: to rethrow a named one, write `std.sys.IoError { kind, path } => fail std.sys.io(kind, path)`.
+- An enum has no arm of its own, only its variants do: to pass one on beside another error, list them (`Refusal.Taken => fail .Overlap`) and let `e =>` take what is left.
+- `blood lint` fails on `catch { _ => return .None }`. Name what you expect: `std.NotFound {} => return .None`, `std.Malformed { .. } => return .None`.
+- `assert x is .Ok(t)` alone is refused. Write `.Ok(_)`, or use the name: `assert x is .Ok(t) && t == 1`.
 - An error enum needs `Show` to be printed and `Eq` to be compared.
 
 ## Services
@@ -231,6 +234,26 @@ test "text" {
 }
 ```
 
+A slice of a `str` is a view. To keep one, in a field or as a result, clone it:
+
+```blood
+pub struct Pair { key: str, value: str }
+
+pub fn parse_pair(line: str) -> Option<Pair> {
+    let eq = line.find("=") catch { std.NotFound {} => return .None }
+    let value: view str = line[eq + 1..]
+    if value.is_empty() { return .None }
+    .Some(Pair { key: line[..eq].clone(), value: value.to_owned() })
+}
+
+test "pairs" {
+    assert parse_pair("a=1") is .Some(p) && p.key == "a" && p.value == "1"
+    assert parse_pair("a=") is .None && parse_pair("a") is .None
+}
+```
+
+A character literal takes the integer type of its slot: `s.byte(i) == 'a'` compares a `u8`. A parameter of type `std.text.Char` wants `std.text.Char(' ')`.
+
 `len` and slicing count bytes, and a slice that cuts a character traps. `std.sys.Fs.read_text` fails `std.Malformed` on bytes that are not UTF-8: use `Fs.read` with `std.text.from_utf8_lossy` for files you did not write.
 
 ## Collections
@@ -260,7 +283,8 @@ test "collections" {
 - A list literal takes its type from the slot it fills, else from a suffix on its **first** element: `[1u64, 2, 3]`.
 - `m.get(k)` and `v.get(i)` fail `NotFound` and clone on a hit. `get_view` borrows, `v[i]` borrows and traps.
 - A `Map` keeps insertion order until something is removed; `for x in map` does not exist, so use `for_each`.
-- `Map` and `Set` hash without a seed. Keys that come from outside go in `std.SecureMap`.
+- `["a", "b"]` in a `let` is an array, and a `Vec<str>` parameter refuses it. Read-only parameters take `[str]`, which accepts both.
+- `Map` and `Set` hash without a seed, so keys that come from outside go in `std.SecureMap`. `SecureMap.new()` needs `std.sys.Random` and can fail; to keep logic pure, draw the key once in `run` with `std.crypto.SipKey.random()?`, pass it down, and call `std.SecureMap.with_key(key)`.
 - `a - b` on `u64` traps below zero, and `(-1).to_u64()` silently wraps. Compare first, or keep the arithmetic in `i64`.
 
 ## Closures and generics
@@ -289,5 +313,25 @@ test "closures and generics" {
 ```
 
 Take `[T]` rather than `Vec<T>` when you only read: it accepts a `Vec`, an array and a literal. Cloning a `T` needs the `std.Clone` bound.
+
+A trait is implemented with `impl`:
+
+```blood
+pub trait Priced { fn cents(x: Self) -> u64 }
+
+pub struct Coffee { shots: u64 }
+
+impl Priced for Coffee {
+    fn cents(x: Self) -> u64 { 300 + x.shots * 50 }
+}
+
+pub fn bill<T: Priced>(items: [T]) -> u64 {
+    let sum: u64 = 0
+    for item in items { sum += Priced.cents(item) }
+    sum
+}
+
+test "traits" { assert bill([Coffee { shots: 1 }, Coffee { shots: 2 }]) == 750 }
+```
 
 Generic types cannot be recursive yet: `enum Tree<T> { Leaf(T), Node(Vec<Tree<T>>) }` passes `check` and fails `build` with `generic_in_concrete` ([#700](https://github.com/anomalyco/blood/issues/700)). Write the tree for one concrete type.

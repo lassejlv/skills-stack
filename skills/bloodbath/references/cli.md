@@ -28,6 +28,43 @@ test "options" {
 }
 ```
 
+Own types work too. An enum with a fixed set of spellings derives `cli.Value`; anything else implements it.
+
+```blood
+@derive(Copy, Eq, Ord, Show, cli.Value)
+pub enum Level { Debug, Info, Warn, Error }
+
+@derive(Copy, Eq, Show)
+pub struct Since { at: std.time.Timestamp }
+
+impl cli.Value for Since {
+    fn kind() -> cli.Kind { .One }
+    fn read(move texts: Vec<str>) -> Since fails { cli.ValueError } {
+        let text = texts.pop() ?? ""
+        let at = std.time.parse_rfc3339(text) catch {
+            _ => fail cli.ValueError { text, expected: "a time such as 2026-12-23T01:12:17Z" },
+        }
+        Since { at }
+    }
+    fn choices() -> Vec<str> { [] }
+}
+
+@derive(cli.Command)
+pub struct Filter {
+    @cli.Command(help: "Only this level or worse", default: "info")
+    level: Level,
+    @cli.Command(help: "Only from this time on", value_name: "TIME")
+    since: Option<Since>,
+}
+
+test "typed options" {
+    let f = cli.parse<Filter>(["--level", "warn", "--since", "1970-01-01T00:00:01Z"])?
+    assert f.level == .Warn && f.level > .Info
+    assert f.since is .Some(s) && s.at.ns == 1_000_000_000
+    assert (try cli.parse<Filter>(["--since", "yesterday"])) is .Err(_)
+}
+```
+
 `blood show --docs cli.Command` lists every attribute (`conflicts`, `count`, `negatable`, `value_name`, `hidden`). An option taking a repeated `(str, u64)` pair compiles and then rejects every command line ([#679](https://github.com/anomalyco/blood/issues/679)); take `Vec<str>` and split it.
 
 ## The shape of `main`
@@ -44,7 +81,7 @@ pub fn count(text: str) -> Counts {
 }
 
 /// One file, or standard input when there is none.
-pub fn read_input(files: Vec<str>) -> str
+pub fn read_input(files: [str]) -> str
     needs { std.sys.Fs, std.sys.Stdio }
     fails { std.sys.IoError, std.Malformed }
 {
@@ -59,7 +96,8 @@ pub fn run(options: Count) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     try {
         let c = count(read_input(options.files)?)
         let text = if options.lines { "${c.lines}\n" } else { "${c.lines} ${c.words} ${c.bytes}\n" }
-        // False when the reader has gone, as in `count big.txt | head`. That is not an error.
+        // False when the reader has gone, as in `count big.txt | head`. Only `main` can make
+        // that happen: until it ignores SIGPIPE, the signal ends the program first.
         let _ = std.sys.Stdio.write_out_or_broken_pipe(text)?
         0
     } catch {
@@ -74,7 +112,8 @@ pub fn run(options: Count) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
     }
 }
 
-pub fn count_main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+pub fn count_main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } {
+    std.sys.Process.ignore_sigpipe()
     let options = cli.try_parse_env_as<Count>("count", "0.1.0") catch {
         usage => return cli.report(usage),
     }
@@ -99,6 +138,8 @@ test "a missing file is named on stderr" {
 
 In a real program `count_main` is called `main` and named in `package.blood` as `entry: "count.main"`. A `main` that lists services in `needs` gets the live ones without a `provide`.
 
+- `read_input` holds everything in memory. For big input read line by line: `std.io.FdLineReader` over `std.sys.Fs.open(path, .Read)?`, `std.io.StdinLineReader` for standard input, each with `next_line()?` until `.None`.
+- Aligned columns: `rg 'column_widths|push_row|push_pad' std.sig`.
 - Results go to stdout, everything said to a person goes to stderr.
 - Build large output in one `std.bytes.Bytes` and write it once; every `write_out` is a system call.
 - Save with `std.sys.Fs.write_atomic`, so a crash leaves the old file. Two processes that read, change and save the same file need `std.sys.Fs.with_lock`.

@@ -66,6 +66,7 @@ An ordinary Linux binary needs a glibc as new as the one it was linked with: bui
 FROM alpine:3.20
 COPY app /app
 ENV HOST=0.0.0.0 PORT=8080 LINKS_DB=/data/links.db
+# LINKS_TOKEN comes from docker run -e, never from the image
 VOLUME /data
 EXPOSE 8080
 ENTRYPOINT ["/app"]

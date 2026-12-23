@@ -53,6 +53,7 @@ check_docs() {
   done
   cd "$dir" || exit 1
   step "docs: lock packages" "$blood" pkg lock
+  step "docs: fetch packages" "$blood" pkg fetch
   step "docs: blood check" "$blood" check
   step "docs: blood test" "$blood" test
 }
@@ -61,6 +62,7 @@ copy_example() { cp -R "$skill/examples/$1" "$tmp/$1" && cd "$tmp/$1" || exit 1;
 
 check_app() {
   copy_example "$1"
+  if [ -f package.lock ]; then step "$1: blood pkg fetch" "$blood" pkg fetch; fi
   step "$1: blood check" "$blood" check
   step "$1: blood test" "$blood" test
   step "$1: blood lint" "$blood" lint "$2"
@@ -68,10 +70,10 @@ check_app() {
 }
 
 check_links_serves() {
-  LINKS_DB="$tmp/links.db" PORT=18917 "$tmp/links.bin" &
+  LINKS_TOKEN=s3cret LINKS_DB="$tmp/links.db" PORT=18917 "$tmp/links.bin" &
   local pid=$! made=""
   for _ in $(seq 50); do
-    made="$(curl -s localhost:18917/links -d '{"url":"https://blood-lang.org"}')" && break
+    made="$(curl -s -H 'Authorization: Bearer s3cret' localhost:18917/links -d '{"url":"https://blood-lang.org"}')" && break
     sleep 0.1
   done
   kill -TERM "$pid"; wait "$pid" || return 1

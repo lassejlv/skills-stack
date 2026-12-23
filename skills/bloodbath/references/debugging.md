@@ -21,6 +21,13 @@ Every row was met while building the apps in this skill, or reproduced from an u
 | `view_escapes` on `return .Some(x)` in a `for` | the loop's element cannot be lent out | loop over an index, or `.clone()` |
 | `expected view u64, found u64` in `m.get_view(k) == .Some(2)` | comparing a view with a value | `m.get_view(k) is .Some(2)` |
 | `expected T0, found [u64; 3]` | a list literal passed to a generic `Vec<T>` | take `[T]`, or bind `let xs: Vec<u64> = [..]` first |
+| `expected std.Vec<str>, found [str; 2]` | a `let` holding a list literal is an array | take `[str]`, or annotate the `let` as `Vec<str>` |
+| `no method .to_owned on str`, then `view_escapes` when you drop it | a slice used directly in a field or result | `s[a..b].clone()` |
+| `this position takes no such pattern` on `assert x is .Ok(t)` | a name that nothing uses | `.Ok(_)` |
+| `expected std.text.Char, found u32` | a character literal where a `Char` is wanted | `std.text.Char(' ')` |
+| `host effects require native execution` | a test with a `std.Tape` provides `MemFs`, `Random` or another host layer | [testing.md](testing.md#properties) |
+| `needs http.WorkerLane` (or `Ticker`, `SseHub`, `PipeLane`) | serving an `Exchange` | the `.None` layers in [links](../examples/links/main.blood) |
+| `missing or invalid package provenance receipt` | a lock file without its packages | `blood pkg fetch` |
 | `untyped_literal` on a number | nothing fixes its type | annotate the `let`, or suffix the first element |
 | `duplicate_definition` naming a test | the title equals a function's name | reword the title |
 | `unsupported closure` inside a closure or `fork` | a closure is called inside another | move the inner call to a named `fn` |
@@ -41,7 +48,8 @@ A trap ends the program with status 101 and a backtrace; an uncaught failure pri
 | a huge number, or `bounds_check` far from the cause | `.to_u64()` on a negative `i64`: it wraps |
 | `integer_overflow` | `a - b` below zero on `u64`; compare first |
 | a time of 1970 in a test | `Clock.Fixed`, which reads zero |
-| a server that answers only on its own machine | `http.listen`, which is loopback |
+| status 141 when the output is piped | SIGPIPE: [cli.md](cli.md#the-shape-of-main) |
+| a server that answers only on its own machine | it is bound to loopback, the default: `HOST=0.0.0.0` in `links` |
 | a request that never returns | another handler still busy, or an outgoing call without a timeout |
 
 `dbg(x)` prints the value with its file and line and gives it back, so it fits inside an expression. Remove it before you finish. `blood test --trace NAME` steps a pure test through the VM.

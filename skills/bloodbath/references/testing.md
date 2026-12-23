@@ -86,6 +86,19 @@ test "run lengths add up to the input" (seed: u64, mut random: std.Tape) {
 }
 ```
 
+A test with a tape runs on the VM, which has no host: `MemFs`, `Stdio.Capture` and `Random.Fixed` are all refused with "host effects require native execution". Keep the property pure, or take only the seed. Then services work and shrinking does not:
+
+```blood
+test "what is written comes back" (seed: u64) {
+    let random = std.tape.fresh(seed)
+    let text = random.utf8(40)
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write_atomic("/f", text)?
+        assert std.sys.Fs.read_text("/f")? == text
+    }
+}
+```
+
 `blood test --seeds 0:500` widens the search. After a failure, replay the token on the `reduced:` line; the printed `rerun:` command carries the original, larger input ([#703](https://github.com/anomalyco/blood/issues/703)). For state machines and linearizability there is `verify` (`blood pkg add verify --test`).
 
 ## Habits

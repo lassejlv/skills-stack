@@ -3,15 +3,18 @@
 namespace links
 
 fn serve(host: std.sys.Ipv4Addr, port: u16)
-    needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio }
+    needs {
+        http.Exchange, http.Ticker, http.SseHub, http.WorkerLane, http.PipeLane,
+        std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Signals, std.sys.Stdio,
+    }
     fails { std.sys.IoError }
 {
     let signals = std.sys.Signals.open([.Term, .Int])?
     defer std.sys.Signals.close(move signals) ?? ()
-    let listener = http.listen_on(host.bits(), port)?
-    defer std.sys.Net.close(move listener) ?? ()
-    std.sys.Stdio.eprintln("links: http://${host.text()}:${std.sys.Net.local_port(listener)?}")
-    http.serve_on_signals(listener, signals, http.ServeOptions {}, { _ => http.TickAction.Continue }) catch {
+    let (server, handle) = http.BoundServer.bind(http.ServerConfig { addr: host.bits(), port })?
+    defer http.ServerHandle.release(move handle)
+    std.sys.Stdio.eprintln("links: http://${host.text()}:${server.port()}")
+    http.BoundServer.run_on_signals(move server, signals) catch {
         std.sys.IoError { kind, path } => fail std.sys.io(kind, path),
         conflict => std.sys.Stdio.eprintln("links: bug in the route table: ${std.text.show(conflict)}"),
     }
@@ -33,11 +36,18 @@ pub fn main() -> u8 {
                 return 2
             }
         }
+        let .Some(token) = std.sys.Env.var_non_empty("LINKS_TOKEN") else {
+            std.sys.Stdio.eprintln("links: set LINKS_TOKEN, the bearer token for writes")
+            return 2
+        }
         let path = std.sys.Env.var("LINKS_DB") ?? "links.db"
         try {
             provide { sql.sqlite.Open(path, .{}) } {
                 let _ = migrate()?
-                provide { LinksInSql, Links.App } { serve(host, port.to_u16())? }
+                provide {
+                    LinksInSql, Links.App, http.Exchange.FromApp, WriteToken(token.clone()),
+                    http.Ticker.None, http.SseHub.None, http.WorkerLane.None, http.PipeLane.None,
+                } { serve(host, port.to_u16())? }
             }
             0
         } catch {
