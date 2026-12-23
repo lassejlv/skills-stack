@@ -86,6 +86,7 @@ To use a single skill, link just that folder, e.g. `ln -s "$PWD/skills/tdd" ~/.c
 | [rust-port](skills/rust-port) | Port C, C++, Python, Go or TS to idiomatic Rust. |
 | [rust-review](skills/rust-review) | Review Rust with a prioritized, rule-cited report. |
 | [write-swift](skills/write-swift) | Modern Swift 6: concurrency, generics, testing, performance. |
+| [bloodbath](skills/bloodbath) | Build, test and ship apps in the Blood language (v0.0.19). |
 | [build-gpui-apps](skills/build-gpui-apps) | Native Rust desktop apps with GPUI and GPUI Kit. |
 | [paper-to-gpui](skills/paper-to-gpui) | Translate Paper.design frames into GPUI views. |
 | [use-libtermy](skills/use-libtermy) | Embed Termy's terminal engine (Rust, C, Swift, web). |
@@ -160,3 +161,4 @@ Most of these come from other people's collections. Go star them:
 - [ericzakariasson/scandinavian-design](https://github.com/ericzakariasson/scandinavian-design)
 - [heydamir/unslop](https://github.com/heydamir/unslop)
 - [caldoai/skills](https://github.com/caldoai/skills)
+- [anomalyco/blood](https://github.com/anomalyco/blood) (parts of `bloodbath`, MIT)
